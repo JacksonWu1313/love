@@ -1,11 +1,11 @@
-const CACHE_NAME = 'yb-love-v39-app-fast-upload';
+const CACHE_NAME = 'yb-love-v40-cf-binary-original';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './upload.html',
   './manifest.json',
-  './js/native_bridge.js?v=39',
-  './js/fast_uploader.js?v=39',
+  './js/native_bridge.js?v=40',
+  './js/fast_uploader.js?v=40',
   './images/icon.svg',
   './images/icon-192.png',
   './images/icon-512.png',
@@ -34,8 +34,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
 
-  // Skip GitHub proxy / API requests from SW caching
-  if (url.pathname.startsWith('/__gh__/') || url.hostname === 'api.github.com') {
+  // Bypass GitHub API & Cloudflare binary upload endpoints
+  if (url.pathname.startsWith('/__gh__/') || url.pathname === '/__upload_blob__' || url.hostname === 'api.github.com') {
     return;
   }
 

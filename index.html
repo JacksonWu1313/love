@@ -87,7 +87,7 @@
     // Service Worker 跨浏览器智能自愈看门狗（防止在 Safari/夸克/微信中由于旧缓存锁死）
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=20261226_v39').then(function(reg) {
+        navigator.serviceWorker.register('./sw.js?v=20261226_v40').then(function(reg) {
           reg.update().catch(function() {});
         }).catch(function() {});
       });
@@ -143,8 +143,8 @@
   <!-- Canvas Confetti -->
 
   <script src="./vendor/confetti.browser.js"></script>
-  <script src="./js/native_bridge.js?v=39"></script>
-  <script src="./js/fast_uploader.js?v=39"></script>
+  <script src="./js/native_bridge.js?v=40"></script>
+  <script src="./js/fast_uploader.js?v=40"></script>
 
   <!-- Leaflet CSS & JS for Interactive World Footprint Map -->
 
@@ -13501,17 +13501,18 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
           isSyncingPool.value = true;
           if (!siteData.photoPool) siteData.photoPool = [];
           try {
-            saveMessage.value = `⚡ 正在智能压缩并准备极速上传 ${files.length} 张...`;
+            saveMessage.value = `⚡ 正在准备原画高画质并开启边缘二进制直传 ${files.length} 个...`;
             const res = await window.LoveFastUploader.uploadPoolBatch(files, {
-              preset: 'fast',
+              preset: 'original',
               uploader: '伍彦博',
               concurrency: 4,
               queueToIdb: true,
               onProgress: (ev) => {
                 if (ev.phase === 'compressing') {
-                  saveMessage.value = `⚡ 正在压缩第 ${ev.index + 1}/${ev.total} 张（生成 400px 缩略图）...`;
+                  saveMessage.value = `✨ 正在保留原画并生成缩略图 ${ev.index + 1}/${ev.total}...`;
                 } else if (ev.phase === 'uploaded') {
-                  saveMessage.value = `🚀 4路并发上传中 ${ev.completed}/${ev.total}...`;
+                  const spd = typeof ev.speedMBs === 'number' ? ` · ${ev.speedMBs.toFixed(1)} MB/s` : '';
+                  saveMessage.value = `🚀 边缘二进制直传 ${ev.completed}/${ev.total}${spd}...`;
                 } else if (ev.phase === 'committing') {
                   saveMessage.value = `☁️ 正在原子批量提交（仅 1 次 Commit）...`;
                 }
@@ -14284,7 +14285,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
           if ('serviceWorker' in navigator) {
 
-            navigator.serviceWorker.register('./sw.js?v=20261226_v39').then((reg) => {
+            navigator.serviceWorker.register('./sw.js?v=20261226_v40').then((reg) => {
 
               console.log('[PWA] Service Worker registered:', reg.scope);
 

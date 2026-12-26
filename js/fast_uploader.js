@@ -1,26 +1,29 @@
 /**
- * YB & 悦悦大王 数字纪念馆 · 极速上传与断点续传引擎 (v39)
+ * YB & 悦悦大王 数字纪念馆 · 极速原图/动图直传引擎 (v40)
  * 特性:
- *  - 智能压缩 (fast: 1600px q=0.82 约 120~260KB；uhd: 2560px q=0.90) + 400px 缩略图双产
- *  - 4 路可控并发池 (避免 iPhone 弱网下 Promise.all 无上限拥塞超时)
- *  - 双路由传输: 优先可选 Cloudflare Worker 边缘代理 (/__gh__/*)，回退直连 api.github.com
- *  - Git Data / Trees API 单次原子批量 Commit (传 10 张图仅 1 次提交、1 次部署)
- *  - IndexedDB 本地续传/失败重试队列 (防止 iPhone Safari 切后台丢任务)
+ *  - 默认 original 档：JPEG/PNG/WebP/GIF/MOV/MP4 保留 100% 原始高画质字节零重压缩！
+ *    仅 HEIC/HEIF 自动以 q=0.95 全分辨率转码 JPEG 以兼容安卓/网页端；同步生成 420px 轻量缩略图用于 3D 球面秒开。
+ *  - Cloudflare Edge 二进制直传通道 (/__upload_blob__)：手机直接 POST 原始二进制流，
+ *    彻底砍掉 +33% Base64 蜂窝/Wi-Fi 流量膨胀，由 Cloudflare 边缘节点千兆骨干网转推 GitHub！
+ *  - 白名单 GitHub API 边缘代理 (/__gh__/*)：元数据与 Git Trees 原子 Commit 不再直连大陆高延迟节点。
+ *  - 4 路可控并发池 + 单次原子 Git Trees Commit + IndexedDB 二进制 Blob 断点续传队列。
  */
 (function (window) {
   'use strict';
 
   const DEFAULT_REPO = 'JacksonWu1313/love';
+  const DEFAULT_EDGE_ORIGIN = 'https://love.jharden.ccwu.cc';
   const STORAGE_PROXY_KEY = 'yb_gh_proxy_url';
   const STORAGE_PASSCODE_KEY = 'yb_gh_upload_key';
   const STORAGE_TOKEN_KEY = 'yb_gh_token';
   const SESSION_TOKEN_KEY = '__yb_runtime_gh_token__';
-  const IDB_NAME = 'yb_fast_upload_queue_v1';
+  const IDB_NAME = 'yb_fast_upload_queue_v2';
   const IDB_STORE = 'jobs';
 
   const PRESETS = {
-    fast: { label: '极速高清', maxDim: 1600, quality: 0.82, thumbDim: 420, thumbQuality: 0.72 },
-    uhd:  { label: '原画超清', maxDim: 2560, quality: 0.90, thumbDim: 420, thumbQuality: 0.74 }
+    original: { label: '原图 / 原画动图', keepOriginal: true, maxDim: 4096, quality: 0.95, thumbDim: 420, thumbQuality: 0.74 },
+    hd:       { label: '超清均衡 (2560px)', keepOriginal: false, maxDim: 2560, quality: 0.92, thumbDim: 420, thumbQuality: 0.74 },
+    fast:     { label: '省流极速 (1600px)', keepOriginal: false, maxDim: 1600, quality: 0.82, thumbDim: 420, thumbQuality: 0.72 }
   };
 
   function getConfig() {
@@ -35,9 +38,22 @@
     } catch (e) {
       token = (runtime.token || '').trim();
     }
+    // Auto-enable built-in Cloudflare Edge binary proxy on love.jharden.ccwu.cc (and via CORS from mirror)
+    let edgeOrigin = DEFAULT_EDGE_ORIGIN;
+    if (proxyUrl) {
+      const m = proxyUrl.match(/^(https?:\/\/[^/]+)/i);
+      edgeOrigin = m ? m[1] : proxyUrl;
+    } else if (window.location && window.location.hostname === 'love.jharden.ccwu.cc') {
+      edgeOrigin = window.location.origin;
+    }
+    const ghProxyBase = proxyUrl || (edgeOrigin + '/__gh__');
+    const binaryBlobUrl = edgeOrigin + '/__upload_blob__';
     return {
       repo: runtime.repo || DEFAULT_REPO,
       proxyUrl,
+      edgeOrigin,
+      ghProxyBase,
+      binaryBlobUrl,
       uploadKey,
       token
     };
@@ -63,31 +79,17 @@
     } catch (e) {}
   }
 
-  function utf8ToBase64(str) {
-    try {
-      const bytes = new TextEncoder().encode(str);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 8192) {
-        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-      }
-      return btoa(bin);
-    } catch (e) {
-      return btoa(unescape(encodeURIComponent(str)));
-    }
-  }
-
-  function arrayBufferToBase64(buf) {
-    const bytes = new Uint8Array(buf);
+  function uint8ToBase64(bytes) {
+    const chunkSize = 0x8000;
     let bin = '';
-    for (let i = 0; i < bytes.length; i += 8192) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
     }
     return btoa(bin);
   }
 
-  function base64ToByteLength(b64) {
-    if (!b64) return 0;
-    return Math.floor((b64.length * 3) / 4);
+  function utf8ToUint8(str) {
+    return new TextEncoder().encode(str);
   }
 
   function formatBytes(bytes) {
@@ -97,41 +99,31 @@
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
   }
 
-  function buildHeaders(cfg) {
+  function buildHeaders(cfg, includeJsonContentType = true) {
     const h = {
-      'Accept': 'application/vnd.github.v3+json',
-      'Content-Type': 'application/json'
+      'Accept': 'application/vnd.github.v3+json'
     };
-    if (cfg.proxyUrl && cfg.uploadKey) {
-      h['X-Upload-Key'] = cfg.uploadKey;
-    }
-    if (cfg.token) {
-      h['Authorization'] = 'Bearer ' + cfg.token;
-    }
+    if (includeJsonContentType) h['Content-Type'] = 'application/json';
+    if (cfg.uploadKey) h['X-Upload-Key'] = cfg.uploadKey;
+    if (cfg.token) h['Authorization'] = 'Bearer ' + cfg.token;
     return h;
   }
 
   async function ghFetch(rel, options = {}, overrideCfg = null) {
     const cfg = overrideCfg || getConfig();
     const cleanRel = String(rel).replace(/^\/+/, '');
-    const apiBase = cfg.proxyUrl
-      ? `${cfg.proxyUrl}/repos/${cfg.repo}`
-      : `https://api.github.com/repos/${cfg.repo}`;
-
-    const candidates = cfg.proxyUrl
-      ? [`${apiBase}/${cleanRel}`, `https://api.github.com/repos/${cfg.repo}/${cleanRel}`]
-      : [`https://api.github.com/repos/${cfg.repo}/${cleanRel}`];
+    const candidates = [
+      `${cfg.ghProxyBase}/repos/${cfg.repo}/${cleanRel}`,
+      `https://api.github.com/repos/${cfg.repo}/${cleanRel}`
+    ];
 
     let lastErr = null;
     for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
       const url = candidates[cIdx];
-      const useProxy = url.startsWith(cfg.proxyUrl || '__none__');
-      const headers = Object.assign({}, buildHeaders(cfg), options.headers || {});
-      if (useProxy && !cfg.token) {
-        delete headers['Authorization'];
-      }
+      const useProxy = cIdx === 0;
+      const headers = Object.assign({}, buildHeaders(cfg, true), options.headers || {});
       if (!useProxy && !cfg.token) {
-        lastErr = new Error('未配置上传凭证（GitHub Token 或边缘代理地址）');
+        lastErr = new Error('未配置上传凭证（GitHub Token 或边缘代理口令）');
         continue;
       }
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -155,13 +147,82 @@
           if (timer) clearTimeout(timer);
           lastErr = e;
         }
-        if (attempt === 0) await new Promise(r => setTimeout(r, 450));
+        if (attempt === 0) await new Promise(r => setTimeout(r, 400));
       }
     }
     throw lastErr || new Error('网络请求失败');
   }
 
-  // IndexedDB queue for iPhone background suspension recovery
+  // Raw binary upload via Cloudflare Edge /__upload_blob__ (eliminates +33% Base64 overhead)
+  async function uploadBinaryBlobWithRetry(blobOrBytes, cfg, timeoutMs = 60000) {
+    const activeCfg = cfg || getConfig();
+    let blob = null;
+    if (blobOrBytes instanceof Blob) {
+      blob = blobOrBytes;
+    } else if (blobOrBytes instanceof Uint8Array) {
+      blob = new Blob([blobOrBytes], { type: 'application/octet-stream' });
+    } else if (blobOrBytes instanceof ArrayBuffer) {
+      blob = new Blob([blobOrBytes], { type: 'application/octet-stream' });
+    } else {
+      throw new Error('不支持的二进制数据类型');
+    }
+
+    // Primary path: Cloudflare Edge raw binary stream -> GitHub git/blobs
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+      try {
+        const headers = {
+          'Content-Type': 'application/octet-stream',
+          'X-Repo': activeCfg.repo
+        };
+        if (activeCfg.uploadKey) headers['X-Upload-Key'] = activeCfg.uploadKey;
+        if (activeCfg.token) headers['Authorization'] = 'Bearer ' + activeCfg.token;
+
+        const resp = await fetch(activeCfg.binaryBlobUrl, {
+          method: 'POST',
+          headers,
+          body: blob,
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined
+        });
+        if (timer) clearTimeout(timer);
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data && data.sha) {
+          return { sha: data.sha, via: 'cf-binary', bytes: blob.size };
+        }
+        if (resp.status === 401 || resp.status === 403) {
+          throw new Error(`鉴权失败 HTTP ${resp.status}：请检查代理口令或 Token`);
+        }
+        lastErr = new Error(data.message || `CF Binary HTTP ${resp.status}`);
+      } catch (e) {
+        if (timer) clearTimeout(timer);
+        lastErr = e;
+        if (String(e.message || '').includes('鉴权失败')) throw e;
+      }
+      await new Promise(r => setTimeout(r, 450 * (attempt + 1)));
+    }
+
+    // Fallback path: direct Base64 git/blobs
+    if (activeCfg.token) {
+      const buf = await blob.arrayBuffer();
+      const b64 = uint8ToBase64(new Uint8Array(buf));
+      const resp = await ghFetch('git/blobs', {
+        method: 'POST',
+        body: JSON.stringify({ content: b64, encoding: 'base64' }),
+        timeoutMs
+      }, activeCfg);
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data && data.sha) {
+        return { sha: data.sha, via: 'b64-fallback', bytes: blob.size };
+      }
+      throw new Error(data.message || `Blob fallback HTTP ${resp.status}`);
+    }
+    throw lastErr || new Error('二进制上传失败');
+  }
+
+  // IndexedDB binary queue (stores native Blobs instead of bloated Base64 strings)
   function openQueueDb() {
     return new Promise((resolve) => {
       if (!('indexedDB' in window)) return resolve(null);
@@ -233,7 +294,6 @@
     });
   }
 
-  // Decode image file to canvas and export resized JPEG base64
   function loadImageElement(file) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file);
@@ -250,31 +310,33 @@
     });
   }
 
-  function canvasDrawResized(img, maxDim, quality) {
-    let w = img.naturalWidth || img.width || 1;
-    let h = img.naturalHeight || img.height || 1;
-    if (w > maxDim || h > maxDim) {
-      if (w >= h) {
-        h = Math.max(1, Math.round((h * maxDim) / w));
-        w = maxDim;
-      } else {
-        w = Math.max(1, Math.round((w * maxDim) / h));
-        h = maxDim;
+  function canvasToJpegBlob(img, maxDim, quality) {
+    return new Promise((resolve) => {
+      let w = img.naturalWidth || img.width || 1;
+      let h = img.naturalHeight || img.height || 1;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) {
+          h = Math.max(1, Math.round((h * maxDim) / w));
+          w = maxDim;
+        } else {
+          w = Math.max(1, Math.round((w * maxDim) / h));
+          h = maxDim;
+        }
       }
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, w, h);
-    const dataUrl = canvas.toDataURL('image/jpeg', quality);
-    const b64 = dataUrl.split(',')[1] || '';
-    return { b64, dataUrl, width: w, height: h };
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob((blob) => {
+        resolve(blob);
+      }, 'image/jpeg', quality);
+    });
   }
 
-  function extractVideoMeta(file) {
+  function extractVideoMetaBlobs(file) {
     return new Promise((resolve) => {
       const url = URL.createObjectURL(file);
       const v = document.createElement('video');
@@ -288,7 +350,7 @@
         try { URL.revokeObjectURL(url); } catch (e) {}
         resolve(res);
       };
-      const timer = setTimeout(() => done({ coverB64: null, thumbB64: null, durationStr: '' }), 4500);
+      const timer = setTimeout(() => done({ coverBlob: null, thumbBlob: null, durationStr: '' }), 5000);
       v.onloadedmetadata = () => {
         const dur = Number.isFinite(v.duration) ? v.duration : 0;
         const durationStr = dur > 0 ? (dur < 10 ? dur.toFixed(1) + 's' : Math.round(dur) + 's') : '';
@@ -296,123 +358,154 @@
           v.currentTime = Math.min(0.15, dur > 0 ? dur * 0.1 : 0);
         } catch (e) {
           clearTimeout(timer);
-          done({ coverB64: null, thumbB64: null, durationStr });
+          done({ coverBlob: null, thumbBlob: null, durationStr });
         }
       };
-      v.onseeked = () => {
+      v.onseeked = async () => {
         clearTimeout(timer);
         try {
           const vw = v.videoWidth || 720;
           const vh = v.videoHeight || 960;
-          const scale = Math.min(1, 960 / Math.max(vw, vh));
+          const cs = Math.min(1, 1280 / Math.max(vw, vh));
           const c = document.createElement('canvas');
-          c.width = Math.max(1, Math.round(vw * scale));
-          c.height = Math.max(1, Math.round(vh * scale));
+          c.width = Math.max(1, Math.round(vw * cs));
+          c.height = Math.max(1, Math.round(vh * cs));
           c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-          const coverUrl = c.toDataURL('image/jpeg', 0.80);
+          const coverBlob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
 
           const ts = Math.min(1, 420 / Math.max(vw, vh));
           const tc = document.createElement('canvas');
           tc.width = Math.max(1, Math.round(vw * ts));
           tc.height = Math.max(1, Math.round(vh * ts));
           tc.getContext('2d').drawImage(v, 0, 0, tc.width, tc.height);
-          const thumbUrl = tc.toDataURL('image/jpeg', 0.72);
+          const thumbBlob = await new Promise(r => tc.toBlob(r, 'image/jpeg', 0.74));
+
+          const dur = Number.isFinite(v.duration) ? v.duration : 0;
           done({
-            coverB64: coverUrl.split(',')[1] || null,
-            thumbB64: thumbUrl.split(',')[1] || null,
-            durationStr: Number.isFinite(v.duration) && v.duration > 0 ? (v.duration < 10 ? v.duration.toFixed(1) + 's' : Math.round(v.duration) + 's') : ''
+            coverBlob,
+            thumbBlob: thumbBlob || coverBlob,
+            durationStr: dur > 0 ? (dur < 10 ? dur.toFixed(1) + 's' : Math.round(dur) + 's') : ''
           });
         } catch (e) {
-          done({ coverB64: null, thumbB64: null, durationStr: '' });
+          done({ coverBlob: null, thumbBlob: null, durationStr: '' });
         }
       };
       v.onerror = () => {
         clearTimeout(timer);
-        done({ coverB64: null, thumbB64: null, durationStr: '' });
+        done({ coverBlob: null, thumbBlob: null, durationStr: '' });
       };
       v.src = url;
     });
   }
 
-  async function processMediaFile(file, presetName = 'fast') {
-    const preset = PRESETS[presetName] || PRESETS.fast;
+  async function processMediaFile(file, presetName = 'original') {
+    const preset = PRESETS[presetName] || PRESETS.original;
     const rawName = (file && file.name) || 'photo.jpg';
     const rawExt = (rawName.split('.').pop() || 'jpg').toLowerCase();
-    const mime = (file && file.type) || '';
+    const mime = ((file && file.type) || '').toLowerCase();
     const isVideo = mime.startsWith('video/') || ['mp4', 'mov', 'webm', 'm4v'].includes(rawExt);
     const isGif = rawExt === 'gif' || mime === 'image/gif';
+    const isWebpAnim = rawExt === 'webp' || mime === 'image/webp';
+    const isHeic = ['heic', 'heif'].includes(rawExt) || mime.includes('heic') || mime.includes('heif');
+    const title = rawName.replace(/\.[^/.]+$/, '') || (isVideo ? '实况视频' : '甜蜜瞬间');
+    const date = file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
 
+    // 1. Live Photos / Videos: 100% original bytes untouched + HD cover + 420px thumb
     if (isVideo) {
-      const [meta, buf] = await Promise.all([extractVideoMeta(file), file.arrayBuffer()]);
-      const b64 = arrayBufferToBase64(buf);
+      const meta = await extractVideoMetaBlobs(file);
       return {
         isVideo: true,
         isGif: false,
         ext: rawExt === 'webm' ? 'webm' : (rawExt === 'mov' ? 'mov' : 'mp4'),
-        base64: b64,
-        coverBase64: meta.coverB64,
-        thumbBase64: meta.thumbB64 || meta.coverB64,
+        mainBlob: file,
+        coverBlob: meta.coverBlob,
+        thumbBlob: meta.thumbBlob,
         durationStr: meta.durationStr || '',
         origBytes: file.size || 0,
-        finalBytes: buf.byteLength,
-        title: rawName.replace(/\.[^/.]+$/, '') || '实况视频',
-        date: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
+        finalBytes: file.size || 0,
+        title,
+        date
       };
     }
 
-    if (isGif) {
-      const buf = await file.arrayBuffer();
-      const b64 = arrayBufferToBase64(buf);
+    // 2. GIF / WebP: keep 100% original frames & quality untouched
+    if (isGif || (isWebpAnim && preset.keepOriginal)) {
+      let thumbBlob = null;
+      try {
+        const img = await loadImageElement(file);
+        thumbBlob = await canvasToJpegBlob(img, preset.thumbDim, preset.thumbQuality);
+      } catch (e) {}
       return {
         isVideo: false,
-        isGif: true,
-        ext: 'gif',
-        base64: b64,
-        thumbBase64: null,
+        isGif: isGif,
+        ext: isGif ? 'gif' : 'webp',
+        mainBlob: file,
+        coverBlob: null,
+        thumbBlob,
         origBytes: file.size || 0,
-        finalBytes: buf.byteLength,
-        title: rawName.replace(/\.[^/.]+$/, '') || '动图瞬间',
-        date: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
+        finalBytes: file.size || 0,
+        title,
+        date
       };
     }
 
-    // Standard photo: smart resize + 420px thumb
+    // 3. Original preset for JPEG / PNG: keep 100% original raw bytes + 420px thumb!
+    if (preset.keepOriginal && !isHeic && ['jpg', 'jpeg', 'png'].includes(rawExt)) {
+      let thumbBlob = null;
+      try {
+        const img = await loadImageElement(file);
+        thumbBlob = await canvasToJpegBlob(img, preset.thumbDim, preset.thumbQuality);
+      } catch (e) {}
+      return {
+        isVideo: false,
+        isGif: false,
+        ext: rawExt === 'png' ? 'png' : 'jpg',
+        mainBlob: file,
+        coverBlob: null,
+        thumbBlob,
+        origBytes: file.size || 0,
+        finalBytes: file.size || 0,
+        title,
+        date
+      };
+    }
+
+    // 4. HEIC/HEIF conversion OR hd/fast resize via canvas.toBlob (binary, no Base64 overhead)
     try {
       const img = await loadImageElement(file);
-      const main = canvasDrawResized(img, preset.maxDim, preset.quality);
-      const thumb = canvasDrawResized(img, preset.thumbDim, preset.thumbQuality);
-      return {
-        isVideo: false,
-        isGif: false,
-        ext: 'jpg',
-        base64: main.b64,
-        dataUrl: main.dataUrl,
-        thumbBase64: thumb.b64,
-        thumbDataUrl: thumb.dataUrl,
-        origBytes: file.size || 0,
-        finalBytes: base64ToByteLength(main.b64),
-        title: rawName.replace(/\.[^/.]+$/, '') || '甜蜜瞬间',
-        date: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
-      };
-    } catch (err) {
-      // Fallback: raw upload if browser cannot decode (e.g., rare HEIC on old WebView)
-      const buf = await file.arrayBuffer();
-      const b64 = arrayBufferToBase64(buf);
-      return {
-        isVideo: false,
-        isGif: false,
-        ext: ['jpg', 'jpeg', 'png', 'webp', 'heic'].includes(rawExt) ? rawExt : 'jpg',
-        base64: b64,
-        thumbBase64: null,
-        origBytes: file.size || 0,
-        finalBytes: buf.byteLength,
-        title: rawName.replace(/\.[^/.]+$/, '') || '甜蜜瞬间',
-        date: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
-      };
-    }
+      const mainBlob = await canvasToJpegBlob(img, preset.maxDim, preset.quality);
+      const thumbBlob = await canvasToJpegBlob(img, preset.thumbDim, preset.thumbQuality);
+      if (mainBlob) {
+        return {
+          isVideo: false,
+          isGif: false,
+          ext: 'jpg',
+          mainBlob,
+          coverBlob: null,
+          thumbBlob,
+          origBytes: file.size || 0,
+          finalBytes: mainBlob.size || 0,
+          title,
+          date
+        };
+      }
+    } catch (err) {}
+
+    // Safety fallback: upload original file as-is
+    return {
+      isVideo: false,
+      isGif: false,
+      ext: ['jpg', 'jpeg', 'png', 'webp', 'heic'].includes(rawExt) ? rawExt : 'jpg',
+      mainBlob: file,
+      coverBlob: null,
+      thumbBlob: null,
+      origBytes: file.size || 0,
+      finalBytes: file.size || 0,
+      title,
+      date
+    };
   }
 
-  // Controlled concurrency pool
   async function runPool(items, concurrency, worker) {
     const results = new Array(items.length);
     let cursor = 0;
@@ -425,30 +518,6 @@
     });
     await Promise.all(workers);
     return results;
-  }
-
-  async function uploadBlobWithRetry(b64Content, cfg, timeoutMs = 45000) {
-    let lastErr = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const resp = await ghFetch('git/blobs', {
-          method: 'POST',
-          body: JSON.stringify({ content: b64Content, encoding: 'base64' }),
-          timeoutMs
-        }, cfg);
-        const data = await resp.json().catch(() => ({}));
-        if (resp.ok && data && data.sha) return data.sha;
-        if (resp.status === 401 || resp.status === 403) {
-          throw new Error(`鉴权失败 HTTP ${resp.status}：请检查代理口令或 Token`);
-        }
-        lastErr = new Error(`git/blobs HTTP ${resp.status}: ${data.message || ''}`);
-      } catch (e) {
-        lastErr = e;
-        if (String(e.message || '').includes('鉴权失败')) throw e;
-      }
-      await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
-    }
-    throw lastErr || new Error('Blob 上传失败');
   }
 
   async function atomicCommitTree(treeEntries, commitMessage, cfg, mergePhotoPoolItems = null) {
@@ -478,11 +547,11 @@
         const existingSet = new Set(existingPool.map(p => p && p.image).filter(Boolean));
         const toPrepend = mergePhotoPoolItems.filter(it => it && it.image && !existingSet.has(it.image));
         const merged = [...toPrepend, ...existingPool];
-        const jsonB64 = utf8ToBase64(JSON.stringify(merged, null, 2));
-        const poolBlobSha = await uploadBlobWithRetry(jsonB64, cfg, 25000);
+        const jsonBytes = utf8ToUint8(JSON.stringify(merged, null, 2));
+        const poolBlob = await uploadBinaryBlobWithRetry(jsonBytes, cfg, 25000);
         entries.push(
-          { path: 'data/photo_pool.json', mode: '100644', type: 'blob', sha: poolBlobSha },
-          { path: 'dist/data/photo_pool.json', mode: '100644', type: 'blob', sha: poolBlobSha }
+          { path: 'data/photo_pool.json', mode: '100644', type: 'blob', sha: poolBlob.sha },
+          { path: 'dist/data/photo_pool.json', mode: '100644', type: 'blob', sha: poolBlob.sha }
         );
       }
 
@@ -524,19 +593,15 @@
     throw new Error('原子提交重试次数耗尽');
   }
 
-  /**
-   * 批量上传照片/视频至照片池 (单次原子 Git Trees Commit)
-   * options: { preset: 'fast'|'uhd', uploader: '伍彦博', dateOverride: '', titlePrefix: '', concurrency: 4, onProgress: fn, queueToIdb: true }
-   */
   async function uploadPoolBatch(fileList, options = {}) {
     const cfg = getConfig();
-    if (!cfg.proxyUrl && !cfg.token) {
-      throw new Error('未检测到上传凭证，请在「高级加速设置」中填写 Cloudflare 代理或 GitHub Token');
+    if (!cfg.token && !cfg.uploadKey && !cfg.proxyUrl) {
+      throw new Error('未检测到上传凭证，请先打开一次「纪念馆主页」或在「高级加速设置」填入 Token/代理口令');
     }
     const files = Array.from(fileList || []);
     if (files.length === 0) return { uploaded: [], failed: [], commitSha: null };
 
-    const preset = options.preset || 'fast';
+    const preset = options.preset || 'original';
     const uploader = options.uploader || '伍彦博';
     const dateOverride = (options.dateOverride || '').trim();
     const titlePrefix = (options.titlePrefix || '').trim();
@@ -545,30 +610,22 @@
     const queueToIdb = options.queueToIdb !== false;
 
     const batchTs = Date.now();
-    const jobs = files.map((file, i) => ({
-      jobId: `job_${batchTs}_${i}`,
-      index: i,
-      fileName: file.name || `photo_${i}.jpg`,
-      origBytes: file.size || 0,
-      status: 'pending',
-      file
-    }));
-
-    // Step 1: Process / compress sequentially (fast on main thread, prevents iPhone OOM)
     const processedJobs = [];
-    for (let i = 0; i < jobs.length; i++) {
-      const job = jobs[i];
-      onProgress({ phase: 'compressing', index: i, total: jobs.length, jobId: job.jobId, fileName: job.fileName, status: 'compressing' });
-      await new Promise(r => setTimeout(r, 15));
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const jobId = `job_${batchTs}_${i}`;
+      onProgress({ phase: 'compressing', index: i, total: files.length, jobId, fileName: file.name || `photo_${i}`, status: 'compressing' });
+      await new Promise(r => setTimeout(r, 12));
       try {
-        const proc = await processMediaFile(job.file, preset);
+        const proc = await processMediaFile(file, preset);
         const safeName = `pool_${batchTs}_${i}.${proc.ext}`;
-        const thumbName = proc.thumbBase64 ? `pool_${batchTs}_${i}_thumb.jpg` : null;
-        const coverName = (proc.isVideo && proc.coverBase64) ? `pool_${batchTs}_${i}_cover.jpg` : null;
+        const thumbName = proc.thumbBlob ? `pool_${batchTs}_${i}_thumb.jpg` : null;
+        const coverName = (proc.isVideo && proc.coverBlob) ? `pool_${batchTs}_${i}_cover.jpg` : null;
         const record = {
-          jobId: job.jobId,
+          jobId,
           index: i,
-          fileName: job.fileName,
+          fileName: file.name || safeName,
           safeName,
           thumbName,
           coverName,
@@ -580,20 +637,19 @@
           date: dateOverride || proc.date
         };
         if (queueToIdb) {
-          // Persist processed payload without raw File object so retry works after Safari reload
           await saveJobToDb({
-            jobId: record.jobId,
+            jobId,
             fileName: record.fileName,
-            safeName: record.safeName,
-            thumbName: record.thumbName,
-            coverName: record.coverName,
+            safeName,
+            thumbName,
+            coverName,
             proc: {
               isVideo: proc.isVideo,
               isGif: proc.isGif,
               ext: proc.ext,
-              base64: proc.base64,
-              thumbBase64: proc.thumbBase64,
-              coverBase64: proc.coverBase64,
+              mainBlob: proc.mainBlob,
+              thumbBlob: proc.thumbBlob,
+              coverBlob: proc.coverBlob,
               durationStr: proc.durationStr,
               origBytes: proc.origBytes,
               finalBytes: proc.finalBytes,
@@ -608,18 +664,17 @@
         }
         processedJobs.push(record);
         onProgress({
-          phase: 'compressed', index: i, total: jobs.length, jobId: job.jobId,
-          fileName: job.fileName, origBytes: proc.origBytes, finalBytes: proc.finalBytes, status: 'queued'
+          phase: 'compressed', index: i, total: files.length, jobId,
+          fileName: record.fileName, origBytes: proc.origBytes, finalBytes: proc.finalBytes, status: 'queued'
         });
       } catch (err) {
-        onProgress({ phase: 'error', index: i, total: jobs.length, jobId: job.jobId, fileName: job.fileName, status: 'failed', error: err.message });
+        onProgress({ phase: 'error', index: i, total: files.length, jobId, fileName: file.name, status: 'failed', error: err.message });
       }
     }
 
     if (processedJobs.length === 0) {
-      return { uploaded: [], failed: jobs.map(j => ({ jobId: j.jobId, fileName: j.fileName, error: '无法读取' })), commitSha: null };
+      return { uploaded: [], failed: [], commitSha: null };
     }
-
     return commitProcessedJobs(processedJobs, { concurrency, onProgress, cfg, queueToIdb });
   }
 
@@ -629,32 +684,37 @@
     const uploadedItems = [];
     const failed = [];
     let completed = 0;
+    let uploadedBytesTotal = 0;
+    const uploadStartedAt = Date.now();
 
     await runPool(processedJobs, concurrency, async (rec) => {
       onProgress({ phase: 'uploading', index: rec.index, total: processedJobs.length, jobId: rec.jobId, fileName: rec.fileName, status: 'uploading' });
       try {
-        const mainSha = await uploadBlobWithRetry(rec.proc.base64, activeCfg, rec.proc.isVideo ? 60000 : 35000);
+        const mainRes = await uploadBinaryBlobWithRetry(rec.proc.mainBlob, activeCfg, rec.proc.isVideo ? 90000 : 45000);
+        uploadedBytesTotal += mainRes.bytes || 0;
         treeEntries.push(
-          { path: `images/pool/${rec.safeName}`, mode: '100644', type: 'blob', sha: mainSha },
-          { path: `dist/images/pool/${rec.safeName}`, mode: '100644', type: 'blob', sha: mainSha }
+          { path: `images/pool/${rec.safeName}`, mode: '100644', type: 'blob', sha: mainRes.sha },
+          { path: `dist/images/pool/${rec.safeName}`, mode: '100644', type: 'blob', sha: mainRes.sha }
         );
 
         let thumbUrl = null;
-        if (rec.thumbName && rec.proc.thumbBase64) {
-          const thumbSha = await uploadBlobWithRetry(rec.proc.thumbBase64, activeCfg, 20000);
+        if (rec.thumbName && rec.proc.thumbBlob) {
+          const thumbRes = await uploadBinaryBlobWithRetry(rec.proc.thumbBlob, activeCfg, 25000);
+          uploadedBytesTotal += thumbRes.bytes || 0;
           treeEntries.push(
-            { path: `images/pool/thumbs/${rec.thumbName}`, mode: '100644', type: 'blob', sha: thumbSha },
-            { path: `dist/images/pool/thumbs/${rec.thumbName}`, mode: '100644', type: 'blob', sha: thumbSha }
+            { path: `images/pool/thumbs/${rec.thumbName}`, mode: '100644', type: 'blob', sha: thumbRes.sha },
+            { path: `dist/images/pool/thumbs/${rec.thumbName}`, mode: '100644', type: 'blob', sha: thumbRes.sha }
           );
           thumbUrl = `./images/pool/thumbs/${rec.thumbName}`;
         }
 
         let coverUrl = null;
-        if (rec.coverName && rec.proc.coverBase64) {
-          const coverSha = await uploadBlobWithRetry(rec.proc.coverBase64, activeCfg, 20000);
+        if (rec.coverName && rec.proc.coverBlob) {
+          const coverRes = await uploadBinaryBlobWithRetry(rec.proc.coverBlob, activeCfg, 25000);
+          uploadedBytesTotal += coverRes.bytes || 0;
           treeEntries.push(
-            { path: `images/pool/${rec.coverName}`, mode: '100644', type: 'blob', sha: coverSha },
-            { path: `dist/images/pool/${rec.coverName}`, mode: '100644', type: 'blob', sha: coverSha }
+            { path: `images/pool/${rec.coverName}`, mode: '100644', type: 'blob', sha: coverRes.sha },
+            { path: `dist/images/pool/${rec.coverName}`, mode: '100644', type: 'blob', sha: coverRes.sha }
           );
           coverUrl = `./images/pool/${rec.coverName}`;
         }
@@ -672,7 +732,13 @@
         };
         uploadedItems.push({ item, rec });
         completed++;
-        onProgress({ phase: 'uploaded', index: rec.index, total: processedJobs.length, completed, jobId: rec.jobId, fileName: rec.fileName, status: 'uploaded' });
+        const elapsedSec = Math.max(0.1, (Date.now() - uploadStartedAt) / 1000);
+        const speedMBs = (uploadedBytesTotal / (1024 * 1024)) / elapsedSec;
+        onProgress({
+          phase: 'uploaded', index: rec.index, total: processedJobs.length, completed,
+          jobId: rec.jobId, fileName: rec.fileName, status: 'uploaded',
+          via: mainRes.via, uploadedBytesTotal, elapsedSec, speedMBs
+        });
       } catch (err) {
         failed.push({ jobId: rec.jobId, fileName: rec.fileName, error: err.message || '上传失败' });
         onProgress({ phase: 'error', index: rec.index, total: processedJobs.length, jobId: rec.jobId, fileName: rec.fileName, status: 'failed', error: err.message || '上传失败' });
@@ -685,7 +751,7 @@
 
     onProgress({ phase: 'committing', completed: uploadedItems.length, total: processedJobs.length });
     const newPoolItems = uploadedItems.map(x => x.item);
-    const msg = `feat(pool): fast-upload ${newPoolItems.length} photo(s) with thumbs (atomic v39)`;
+    const msg = `feat(pool): edge-binary upload ${newPoolItems.length} original media (v40)`;
     const commitRes = await atomicCommitTree(treeEntries, msg, activeCfg, newPoolItems);
 
     if (queueToIdb) {
@@ -694,8 +760,13 @@
       }
     }
 
-    onProgress({ phase: 'done', completed: newPoolItems.length, total: processedJobs.length, commitSha: commitRes.sha });
-    return { uploaded: newPoolItems, failed, commitSha: commitRes.sha, recs: uploadedItems.map(x => x.rec) };
+    const totalSec = Math.max(0.1, (Date.now() - uploadStartedAt) / 1000);
+    onProgress({
+      phase: 'done', completed: newPoolItems.length, total: processedJobs.length,
+      commitSha: commitRes.sha, elapsedSec: totalSec,
+      speedMBs: (uploadedBytesTotal / (1024 * 1024)) / totalSec
+    });
+    return { uploaded: newPoolItems, failed, commitSha: commitRes.sha, elapsedSec: totalSec, uploadedBytesTotal };
   }
 
   async function retryPendingQueue(options = {}) {
@@ -721,6 +792,6 @@
     listPendingJobs,
     clearPendingJobs,
     atomicCommitTree,
-    uploadBlobWithRetry
+    uploadBinaryBlobWithRetry
   };
 })(window);
