@@ -87,7 +87,7 @@
     // Service Worker 跨浏览器智能自愈看门狗（防止在 Safari/夸克/微信中由于旧缓存锁死）
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=20261226_v41').then(function(reg) {
+        navigator.serviceWorker.register('./sw.js?v=20261226_v42').then(function(reg) {
           reg.update().catch(function() {});
         }).catch(function() {});
       });
@@ -143,8 +143,8 @@
   <!-- Canvas Confetti -->
 
   <script src="./vendor/confetti.browser.js"></script>
-  <script src="./js/native_bridge.js?v=41"></script>
-  <script src="./js/fast_uploader.js?v=41"></script>
+  <script src="./js/native_bridge.js?v=42"></script>
+  <script src="./js/fast_uploader.js?v=42"></script>
 
   <!-- Leaflet CSS & JS for Interactive World Footprint Map -->
 
@@ -14285,7 +14285,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
           if ('serviceWorker' in navigator) {
 
-            navigator.serviceWorker.register('./sw.js?v=20261226_v41').then((reg) => {
+            navigator.serviceWorker.register('./sw.js?v=20261226_v42').then((reg) => {
 
               console.log('[PWA] Service Worker registered:', reg.scope);
 

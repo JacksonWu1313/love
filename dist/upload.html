@@ -32,7 +32,7 @@
       background: linear-gradient(180deg, #fceae5 0%, var(--bg) 28%, #f8f1eb 100%);
       color: var(--ink);
       min-height: 100vh;
-      padding: calc(14px + var(--safe-top)) 16px calc(32px + var(--safe-bottom));
+      padding: calc(14px + var(--safe-top)) 16px calc(96px + var(--safe-bottom));
     }
     .wrap { max-width: 520px; margin: 0 auto; }
     .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -175,13 +175,24 @@
     </div>
 
     <div class="card live-box">
-      <div class="live-title">🍎 iPhone 实况照片（LIVE ⭕）原画一键直传</div>
-      <div class="live-sub">复用你已装好的「传实况」快捷指令，二进制原画直传，画质不糊、速度更快：</div>
+      <div class="live-title">🍎 iPhone 实况照片（LIVE ⭕）原画批量直传</div>
+      <div class="live-sub">复用「传实况」快捷指令，<strong>支持单选或多选多张实况</strong>一次性二进制原画直传，画质不糊、4 路并发秒传：</div>
       <div class="row" style="margin-top:0;">
         <a class="btn-live btn-live-1" href="shortcuts://run-shortcut?name=%E4%BC%A0%E5%AE%9E%E5%86%B5">① 唤起「传实况」选图</a>
-        <button id="pasteLiveBtn" class="btn-live btn-live-2" type="button">② 粘贴剪贴板直传</button>
+        <button id="pasteLiveBtn" class="btn-live btn-live-2" type="button">② 粘贴剪贴板批量直传</button>
       </div>
-      <div id="liveMsg" style="font-size:11.5px;color:#a93c3f;margin-top:8px;"></div>
+      <input id="manualLivePaste" type="text" placeholder="若弹窗受限，点此粘贴（支持多张实况 Base64）" style="margin-top:8px;font-size:12px;padding:8px 10px;background:#fff;">
+      <div id="liveMsg" style="font-size:11.5px;color:#a93c3f;margin-top:8px;line-height:1.5;"></div>
+      <details style="margin-top:8px;">
+        <summary style="font-size:11.5px;color:#9e4245;font-weight:600;"><span>📖 如何让「传实况」快捷指令支持一次多选？</span><span>▾</span></summary>
+        <ol style="padding-left:18px;margin:6px 0 0;font-size:11.5px;color:#7a4e49;line-height:1.65;">
+          <li>打开 iPhone「快捷指令」→ 编辑你的 <strong>传实况</strong>。</li>
+          <li>点开「选择照片」的展开箭头，勾选 <strong>选择多项</strong>（可筛选实况照片）。</li>
+          <li>在下面添加 <strong>重复项目中的每一项</strong>，把「对媒体进行编码（仅视频/最高画质）」和「Base64 编码（换行符选<strong>无</strong>）」放进循环里。</li>
+          <li>循环结束后添加「<strong>合并文本</strong>」（用<strong>换行</strong>合并「重复结果」）→「<strong>拷贝至剪贴板</strong>」。</li>
+          <li>以后多选完回到本页点 <strong>② 粘贴剪贴板批量直传</strong>，就能一次性全部原画上传！</li>
+        </ol>
+      </details>
     </div>
 
     <div class="card">
@@ -271,8 +282,8 @@
     </div>
   </div>
 
-  <script src="./js/native_bridge.js?v=41"></script>
-  <script src="./js/fast_uploader.js?v=41"></script>
+  <script src="./js/native_bridge.js?v=42"></script>
+  <script src="./js/fast_uploader.js?v=42"></script>
   <script>
     (function () {
       const U = window.LoveFastUploader;
@@ -427,32 +438,89 @@
         }
       }
 
+      function parseMultiLiveClipboard(rawText) {
+        const s = (rawText || '').trim();
+        if (!s) return { files: [], skippedJpeg: 0 };
+        let chunks = [];
+        if (s.startsWith('[') && s.endsWith(']')) {
+          try {
+            const arr = JSON.parse(s);
+            if (Array.isArray(arr)) chunks = arr.map(x => String(x || ''));
+          } catch (e) {}
+        }
+        if (chunks.length === 0) {
+          // Support multi-item delimiters: |||, ---, or blank/newline separated Base64 items
+          const parts = s.split(/(?:\|\|\||-{3,}|[\r\n]+)/).map(x => x.trim()).filter(Boolean);
+          // Heuristic: if parts look like independent Base64 chunks (most >= 1000 chars), treat as multi-item;
+          // otherwise treat as a single wrapped Base64 stream.
+          const bigParts = parts.filter(p => p.replace(/^data:[^,]+,/, '').replace(/\s+/g, '').length >= 1000);
+          if (bigParts.length >= 2) {
+            chunks = bigParts;
+          } else {
+            chunks = [s];
+          }
+        }
+        const files = [];
+        let skippedJpeg = 0;
+        const ts = Date.now();
+        for (let i = 0; i < chunks.length; i++) {
+          const cleanB64 = chunks[i].replace(/^data:[^,]+,/, '').replace(/[\r\n\s]+/g, '');
+          if (!cleanB64 || cleanB64.length < 1000) continue;
+          try {
+            const binStr = atob(cleanB64);
+            const bytes = new Uint8Array(binStr.length);
+            for (let j = 0; j < binStr.length; j++) bytes[j] = binStr.charCodeAt(j);
+            if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
+              skippedJpeg++;
+              continue;
+            }
+            files.push(new File([bytes], 'iPhone_Live_' + ts + '_' + i + '.mov', { type: 'video/quicktime', lastModified: ts }));
+          } catch (e) {}
+        }
+        return { files, skippedJpeg };
+      }
+
+      async function handleLiveTextUpload(rawText) {
+        const msg = $('liveMsg');
+        const { files, skippedJpeg } = parseMultiLiveClipboard(rawText);
+        if (files.length === 0) {
+          msg.textContent = skippedJpeg > 0
+            ? '⚠️ 检测到 ' + skippedJpeg + ' 张静态 JPG，请确保快捷指令提取了 3 秒视频！'
+            : '⚠️ 剪贴板里没有检测到有效实况数据，请先点「① 唤起传实况选图」~';
+          return;
+        }
+        const totalBytes = files.reduce((a, f) => a + f.size, 0);
+        msg.textContent = '✨ 已解析 ' + files.length + ' 段原画实况（共 ' + U.formatBytes(totalBytes) + '），正在 4 路并发二进制直传...';
+        const prevPreset = preset;
+        preset = 'original';
+        try {
+          await runBatch(files);
+          const skipNote = skippedJpeg > 0 ? '（已跳过 ' + skippedJpeg + ' 张静态图）' : '';
+          msg.textContent = '✅ 已原画极速上传 ' + files.length + ' 段实况！' + skipNote;
+        } catch (err) {
+          msg.textContent = '❌ 实况上传失败：' + (err.message || err);
+        } finally {
+          preset = prevPreset;
+        }
+      }
+
       $('pasteLiveBtn').addEventListener('click', async () => {
         const msg = $('liveMsg');
         msg.textContent = '正在读取剪贴板中的实况视频流...';
         try {
           const text = await navigator.clipboard.readText();
-          const cleanB64 = (text || '').replace(/^data:[^,]+,/, '').replace(/[\r\n\s]+/g, '');
-          if (!cleanB64 || cleanB64.length < 1000) {
-            msg.textContent = '⚠️ 剪贴板里没有检测到实况数据，请先点「① 唤起传实况选图」~';
-            return;
-          }
-          const binStr = atob(cleanB64);
-          const bytes = new Uint8Array(binStr.length);
-          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-          if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
-            msg.textContent = '⚠️ 检测到静态 JPG，请确保快捷指令提取了 3 秒视频。';
-            return;
-          }
-          const file = new File([bytes], 'iPhone_Live_' + Date.now() + '.mov', { type: 'video/quicktime', lastModified: Date.now() });
-          msg.textContent = '✨ 已提取原画实况 (' + U.formatBytes(bytes.length) + ')，正在走 Cloudflare 二进制直传...';
-          const prevPreset = preset;
-          preset = 'original';
-          await runBatch([file]);
-          preset = prevPreset;
-          msg.textContent = '✅ 实况已原画极速上传成功！';
+          await handleLiveTextUpload(text);
         } catch (err) {
-          msg.textContent = '💡 剪贴板未授权或读取失败（' + (err.message || '请点下方选择视频') + '）';
+          msg.textContent = '💡 Safari 限制了自动读剪贴板，请直接长按下方输入框点「粘贴」即可自动批量直传！';
+        }
+      });
+
+      $('manualLivePaste').addEventListener('paste', (e) => {
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        if (text && text.length > 500) {
+          e.preventDefault();
+          $('manualLivePaste').value = '';
+          handleLiveTextUpload(text);
         }
       });
 
