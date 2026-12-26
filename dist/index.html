@@ -87,7 +87,7 @@
     // Service Worker 跨浏览器智能自愈看门狗（防止在 Safari/夸克/微信中由于旧缓存锁死）
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=20261124_v38').then(function(reg) {
+        navigator.serviceWorker.register('./sw.js?v=20261226_v39').then(function(reg) {
           reg.update().catch(function() {});
         }).catch(function() {});
       });
@@ -96,7 +96,7 @@
 
   <meta charset="UTF-8">
 
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
   <meta name="referrer" content="no-referrer">
 
@@ -120,7 +120,7 @@
 
   <meta name="apple-mobile-web-app-title" content="YB & 悦悦">
 
-  <link rel="apple-touch-icon" href="./images/icon.svg">
+  <link rel="apple-touch-icon" href="./images/icon-192.png">
 
   <link rel="icon" type="image/svg+xml" href="./images/icon.svg">
 
@@ -143,6 +143,8 @@
   <!-- Canvas Confetti -->
 
   <script src="./vendor/confetti.browser.js"></script>
+  <script src="./js/native_bridge.js?v=39"></script>
+  <script src="./js/fast_uploader.js?v=39"></script>
 
   <!-- Leaflet CSS & JS for Interactive World Footprint Map -->
 
@@ -2859,6 +2861,7 @@
         </span>
 
         <button type="button" @click="openIosLiveModal('pool')" class="px-4 py-2 rounded-full bg-gradient-to-r from-rose-500 to-clay text-white text-xs font-semibold shadow-soft hover:opacity-95 transition flex items-center space-x-1.5 transform active:scale-95"><span class="w-2 h-2 rounded-full bg-white animate-ping"></span><span>🍎 iPhone 实况一键直传 (LIVE ⭕)</span></button>
+        <a href="./upload.html" class="px-4 py-2 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold shadow-soft transition flex items-center space-x-1.5"><span>⚡</span><span>极速批量上传</span></a>
         <input type="file" ref="poolFileInput" multiple accept="image/*,video/*" @change="handlePoolFilesSelected" class="hidden">
 
       </div>
@@ -3597,6 +3600,9 @@
 
         <i data-lucide="x" class="w-5 h-5"></i>
 
+      </button>
+      <button type="button" @click.stop="saveLightboxMedia" class="mt-3 px-4 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-medium rounded-full backdrop-blur-md border border-white/25 transition shadow-md">
+        💾 保存原图 / 视频到相册
       </button>
 
     </div>
@@ -6678,6 +6684,10 @@
       const GITHUB_REPO_VOL2 = 'JacksonWu1313/love-assets-vol2';
 
       const GITHUB_TOKEN = String.fromCharCode(103,104,112,95,68,54,75,83,71,117,109,108,118,76,90,121,113,89,71,76,118,80,97,66,112,68,56,116,77,79,52,69,54,110,50,77,57,100,55,51);
+      try {
+        window.__LOVE_RUNTIME_CFG__ = { repo: GITHUB_REPO, token: GITHUB_TOKEN };
+        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('__yb_runtime_gh_token__', GITHUB_TOKEN);
+      } catch (e) {}
 
       // Safe UTF-8 to Base64 (supports emojis like 🦶, 💖, 🌟 without RangeError or URIError)
       const safeUtf8ToBase64 = (str) => {
@@ -7229,6 +7239,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
       const getFastCoverOrImg = (item) => {
         if (!item) return FALLBACK_PHOTO_SVG;
         if (typeof item === 'object') {
+          if (item.thumb && typeof item.thumb === 'string') return getFastImg(item.thumb);
           const cov = getFastCover(item);
           if (cov) return cov;
           const src = item.image || item.src || '';
@@ -10684,6 +10695,10 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
 
       const tickSphere = () => {
+        if (document.hidden || window.__isPageHidden) {
+          setTimeout(() => requestAnimationFrame(tickSphere), 350);
+          return;
+        }
 
         if (!isDraggingSphere) {
 
@@ -13003,6 +13018,13 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
       };
 
+      const saveLightboxMedia = () => {
+        const target = activeLightboxVideo.value || activeLightboxImg.value;
+        if (window.LoveNative && typeof window.LoveNative.saveMedia === 'function') {
+          window.LoveNative.saveMedia(target);
+        }
+      };
+
       const closeLightbox = () => {
 
         activeLightboxImg.value = null;
@@ -13472,6 +13494,63 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
         if (isSyncingPool.value) return;
         const files = event && event.target && event.target.files;
         if (!files || files.length === 0) return;
+
+        // v39 Fast Upload Path: 4-way controlled concurrency + 1600px/420px thumb + IDB queue + atomic commit
+        if (window.LoveFastUploader && navigator.onLine !== false) {
+          SyncGuard.beginUpload();
+          isSyncingPool.value = true;
+          if (!siteData.photoPool) siteData.photoPool = [];
+          try {
+            saveMessage.value = `⚡ 正在智能压缩并准备极速上传 ${files.length} 张...`;
+            const res = await window.LoveFastUploader.uploadPoolBatch(files, {
+              preset: 'fast',
+              uploader: '伍彦博',
+              concurrency: 4,
+              queueToIdb: true,
+              onProgress: (ev) => {
+                if (ev.phase === 'compressing') {
+                  saveMessage.value = `⚡ 正在压缩第 ${ev.index + 1}/${ev.total} 张（生成 400px 缩略图）...`;
+                } else if (ev.phase === 'uploaded') {
+                  saveMessage.value = `🚀 4路并发上传中 ${ev.completed}/${ev.total}...`;
+                } else if (ev.phase === 'committing') {
+                  saveMessage.value = `☁️ 正在原子批量提交（仅 1 次 Commit）...`;
+                }
+              }
+            });
+            if (res && Array.isArray(res.uploaded) && res.uploaded.length > 0) {
+              const existingImgs = new Set((siteData.photoPool || []).map(p => p && p.image).filter(Boolean));
+              const uniqueNew = res.uploaded.filter(it => it && it.image && !existingImgs.has(it.image));
+              if (uniqueNew.length > 0) {
+                markLocalUploadTimestamp(uniqueNew);
+                siteData.photoPool.unshift(...uniqueNew);
+                try { localStorage.setItem(storageKey, JSON.stringify(sanitizeSiteDataForLocalStorage(siteData))); } catch (le) {}
+              }
+              saveMessage.value = res.failed.length > 0
+                ? `⚠️ 成功 ${res.uploaded.length} 张，失败 ${res.failed.length} 张（可点「极速批量上传」续传）`
+                : `✨ 极速上传 ${res.uploaded.length} 张成功，双端秒看！`;
+              triggerConfetti();
+              if (window.LoveNative) window.LoveNative.vibrate(22);
+            } else {
+              saveMessage.value = '❌ 上传失败，请点「极速批量上传」查看并一键重试';
+            }
+          } catch (fastErr) {
+            console.warn('[FastUploader] Error:', fastErr);
+            saveMessage.value = '❌ 上传失败：' + (fastErr && fastErr.message ? fastErr.message : '请检查网络后重试');
+          } finally {
+            if (event && event.target && typeof event.target.value === 'string') {
+              try { event.target.value = ''; } catch (e) {}
+            }
+            SyncGuard.endUpload();
+            isSyncingPool.value = false;
+            nextTick(() => {
+              if (window.lucide) lucide.createIcons();
+              hydrateMotionVideoSlots();
+            });
+            setTimeout(() => { saveMessage.value = ''; }, 4000);
+          }
+          return;
+        }
+
         SyncGuard.beginUpload();
         isSyncingPool.value = true;
 
@@ -14205,7 +14284,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
           if ('serviceWorker' in navigator) {
 
-            navigator.serviceWorker.register('./sw.js?v=20261124_v38').then((reg) => {
+            navigator.serviceWorker.register('./sw.js?v=20261226_v39').then((reg) => {
 
               console.log('[PWA] Service Worker registered:', reg.scope);
 
@@ -16192,6 +16271,7 @@ image: newCityForm.image || './images/wish_drive.jpg'
         activeLightboxVideo,
 
         closeLightbox,
+        saveLightboxMedia,
 
         isVideoMedia,
 

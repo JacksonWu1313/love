@@ -10,16 +10,37 @@
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "./images/icon.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
+      "src": "./images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./images/hero_cover.jpg",
+      "src": "./images/icon-512.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./images/icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "极速上传照片",
+      "short_name": "上传照片",
+      "description": "4路并发智能压缩，iPhone 秒传照片至纪念馆",
+      "url": "./upload.html",
+      "icons": [
+        {
+          "src": "./images/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

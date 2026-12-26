@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="极速上传">
+  <meta name="theme-color" content="#e89582">
+  <link rel="apple-touch-icon" href="./images/icon-192.png">
+  <link rel="icon" type="image/png" href="./images/icon-192.png">
+  <link rel="manifest" href="./manifest.json">
+  <title>极速上传 · YB & 悦悦大王</title>
+  <style>
+    :root {
+      --bg: #faf6f2;
+      --card: #ffffff;
+      --ink: #3c2621;
+      --muted: #8c706a;
+      --accent: #e47f71;
+      --accent-dark: #c95f55;
+      --border: #eddcd5;
+      --ok: #2e8b57;
+      --err: #d14343;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      background: linear-gradient(180deg, #fceae5 0%, var(--bg) 28%, #f8f1eb 100%);
+      color: var(--ink);
+      min-height: 100vh;
+      padding: calc(14px + var(--safe-top)) 16px calc(32px + var(--safe-bottom));
+    }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 38px; height: 38px; border-radius: 11px; box-shadow: 0 4px 12px rgba(228,127,113,0.28); }
+    .brand h1 { font-size: 17px; margin: 0; font-weight: 700; }
+    .brand p { font-size: 11px; margin: 2px 0 0; color: var(--muted); }
+    .back-btn {
+      text-decoration: none; font-size: 12px; font-weight: 600;
+      color: var(--accent-dark); background: #fff; border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 22px; padding: 16px; margin-bottom: 14px;
+      box-shadow: 0 10px 28px rgba(92,46,39,0.06);
+    }
+    .drop-zone {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 28px 16px; border-radius: 18px;
+      border: 2px dashed #e9bfb4; background: #fff8f5;
+      cursor: pointer; transition: transform .15s, background .15s;
+    }
+    .drop-zone:active { transform: scale(0.985); background: #fceee9; }
+    .drop-icon { font-size: 36px; margin-bottom: 8px; }
+    .drop-title { font-size: 16px; font-weight: 700; color: var(--ink); }
+    .drop-sub { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; display: block; }
+    .pill {
+      border: 1px solid var(--border); background: #fffaf7; color: var(--ink);
+      padding: 7px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      cursor: pointer;
+    }
+    .pill.active {
+      background: linear-gradient(135deg, #f29a8c, #de6d60);
+      color: #fff; border-color: transparent;
+      box-shadow: 0 4px 12px rgba(222,109,96,0.28);
+    }
+    input[type="text"], input[type="date"], input[type="password"], input[type="url"] {
+      width: 100%; padding: 10px 12px; border-radius: 12px;
+      border: 1px solid var(--border); background: #fffaf7;
+      font-size: 14px; color: var(--ink); outline: none;
+    }
+    input:focus { border-color: var(--accent); background: #fff; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-primary {
+      width: 100%; border: none; border-radius: 14px;
+      padding: 13px 16px; font-size: 15px; font-weight: 700; color: #fff;
+      background: linear-gradient(135deg, #f09586, #d96459);
+      box-shadow: 0 8px 20px rgba(217,100,89,0.28);
+      cursor: pointer; margin-top: 14px;
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-ghost {
+      border: 1px solid var(--border); background: #fff; color: var(--ink);
+      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer;
+    }
+    .stats {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      margin-bottom: 12px; text-align: center;
+    }
+    .stat { background: #fff7f3; border-radius: 12px; padding: 9px 6px; }
+    .stat .num { font-size: 15px; font-weight: 700; color: var(--accent-dark); }
+    .stat .cap { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .bar-wrap { height: 9px; background: #f3e5df; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
+    .bar { height: 100%; width: 0%; background: linear-gradient(90deg, #f5a393, #d96459); transition: width .2s ease; }
+    .status-line { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .item-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+    .item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: 10px; background: #faf5f2; font-size: 12px;
+    }
+    .item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 62%; }
+    .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #ede1dc; color: var(--muted); }
+    .badge.ok { background: #dff4e8; color: var(--ok); }
+    .badge.err { background: #fde6e6; color: var(--err); }
+    .badge.run { background: #fceae5; color: var(--accent-dark); }
+    .queue-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      background: #fff4e8; border: 1px solid #f2d2ad; border-radius: 14px;
+      padding: 10px 12px; margin-bottom: 12px; font-size: 12px;
+    }
+    details summary {
+      font-size: 13px; font-weight: 600; color: var(--ink);
+      cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between;
+    }
+    details p, details li { font-size: 12px; color: var(--muted); line-height: 1.65; }
+    .hidden { display: none !important; }
+    .ok-card {
+      background: #eefaf2; border-color: #c2e8cf; text-align: center;
+    }
+    .ok-card a {
+      display: inline-block; margin-top: 8px; padding: 9px 18px; border-radius: 999px;
+      background: var(--ok); color: #fff; text-decoration: none; font-size: 13px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <img src="./images/icon-192.png" alt="YB & 悦悦">
+        <div>
+          <h1>⚡ 极速批量上传</h1>
+          <p>4 路并发 · 智能压缩 · 原子提交</p>
+        </div>
+      </div>
+      <a class="back-btn" href="./index.html?refresh=1">返回纪念馆</a>
+    </div>
+
+    <div id="queueBanner" class="queue-banner">
+      <span id="queueText">检测到未完成的缓存照片</span>
+      <div style="display:flex;gap:6px;">
+        <button id="retryQueueBtn" class="btn-ghost" type="button">继续上传</button>
+        <button id="clearQueueBtn" class="btn-ghost" type="button">清空</button>
+      </div>
+    </div>
+
+    <div id="noCredBanner" class="queue-banner" style="background:#fdeeee;border-color:#f3c4c4;">
+      <span>首次使用请先打开一次「纪念馆主页」自动同步凭证，或在下方设置代理/Token</span>
+    </div>
+
+    <div class="card">
+      <label class="drop-zone" for="fileInput">
+        <div class="drop-icon">📸</div>
+        <div class="drop-title" id="dropTitle">点此选择相册照片 / 实况视频</div>
+        <div class="drop-sub">支持 iPhone 多选（建议单批 1–30 张）<br>自动压缩并生成 400px 记忆球缩略图</div>
+      </label>
+      <input id="fileInput" type="file" multiple accept="image/*,video/*" class="hidden">
+
+      <span class="label">画质与速度模式</span>
+      <div class="row" id="presetGroup">
+        <button type="button" class="pill active" data-preset="fast">⚡ 极速高清 (1600px · 省流 90%)</button>
+        <button type="button" class="pill" data-preset="uhd">✨ 原画超清 (2560px)</button>
+      </div>
+
+      <span class="label">上传人</span>
+      <div class="row" id="uploaderGroup">
+        <button type="button" class="pill active" data-uploader="伍彦博">伍彦博</button>
+        <button type="button" class="pill" data-uploader="悦悦大王">悦悦大王</button>
+        <button type="button" class="pill" data-uploader="我们">我们</button>
+      </div>
+
+      <div class="grid2" style="margin-top:12px;">
+        <div>
+          <span class="label" style="margin-top:0;">标题前缀（可选）</span>
+          <input id="titlePrefix" type="text" placeholder="如：周末约会">
+        </div>
+        <div>
+          <span class="label" style="margin-top:0;">指定日期（可选）</span>
+          <input id="dateOverride" type="date">
+        </div>
+      </div>
+
+      <button id="uploadBtn" class="btn-primary" type="button" disabled>请先选择照片或视频</button>
+    </div>
+
+    <div id="progressCard" class="card hidden">
+      <div class="stats">
+        <div class="stat"><div class="num" id="statCount">0/0</div><div class="cap">已完成</div></div>
+        <div class="stat"><div class="num" id="statOrig">0 MB</div><div class="cap">原始体积</div></div>
+        <div class="stat"><div class="num" id="statFinal">0 MB</div><div class="cap">压缩后体积</div></div>
+      </div>
+      <div class="bar-wrap"><div class="bar" id="progressBar"></div></div>
+      <div class="status-line" id="statusLine">准备就绪</div>
+      <div class="item-list" id="itemList"></div>
+      <div class="row" style="margin-top:10px;justify-content:flex-end;">
+        <button id="retryFailedBtn" class="btn-ghost hidden" type="button">重试未完成项</button>
+      </div>
+    </div>
+
+    <div id="doneCard" class="card ok-card hidden">
+      <div style="font-size:20px;font-weight:700;color:var(--ok);">🎉 全部上传成功！</div>
+      <p id="doneMsg" style="font-size:13px;color:var(--muted);margin:6px 0;"></p>
+      <a href="./index.html?refresh=1">返回纪念馆查看回忆</a>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary><span>⚙️ 高级加速设置（Cloudflare 代理 / Token）</span><span>▾</span></summary>
+        <div style="margin-top:10px;">
+          <span class="label" style="margin-top:4px;">边缘代理地址（可选，填入后免直连 GitHub）</span>
+          <input id="proxyUrlInput" type="url" placeholder="例如 https://love.jharden.ccwu.cc/__gh__">
+          <span class="label">上传口令（配合 Worker 使用，可选）</span>
+          <input id="uploadKeyInput" type="password" placeholder="Worker 中的 UPLOAD_PASSCODE">
+          <span class="label">GitHub Token（备用直连，留空则沿用主页凭证）</span>
+          <input id="tokenInput" type="password" placeholder="ghp_...">
+          <div class="row" style="margin-top:12px;">
+            <button id="saveCfgBtn" class="btn-ghost" type="button">保存加速设置</button>
+            <button id="clearCfgBtn" class="btn-ghost" type="button">清除手动凭证</button>
+          </div>
+          <p id="cfgHint" style="margin-top:8px;">当前通道：检测中...</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary><span>🍎 iPhone 添加到桌面 & 极速使用小贴士</span><span>▾</span></summary>
+        <ol style="padding-left:18px;margin:8px 0 0;">
+          <li>Safari 打开本页，点底部分享按钮 → <strong>添加到主屏幕</strong>，以后点桌面图标 0.3 秒直开极速上传页。</li>
+          <li>上传时尽量停留在当前屏幕 10–20 秒；即使不小心切走中断，重开本页会提示<strong>继续上传</strong>（缓存于 IndexedDB）。</li>
+          <li>默认<strong>极速高清 1600px</strong> 会将 4MB 原图压至约 200KB 并同步生成 400px 缩略图，画质清晰且传图快 8–10 倍。</li>
+          <li>想彻底消除大陆直连 GitHub 延迟？按仓库里的 <code>README_CLOUDFLARE_ACCEL.md</code> 给现有 Worker 加上 <code>/__gh__</code> 代理即可。</li>
+        </ol>
+      </details>
+    </div>
+  </div>
+
+  <script src="./js/native_bridge.js?v=39"></script>
+  <script src="./js/fast_uploader.js?v=39"></script>
+  <script>
+    (function () {
+      const U = window.LoveFastUploader;
+      const $ = (id) => document.getElementById(id);
+
+      let selectedFiles = [];
+      let preset = localStorage.getItem('yb_upload_preset') || 'fast';
+      let uploader = localStorage.getItem('yb_upload_author') || '伍彦博';
+      let itemMap = new Map();
+      let origTotal = 0;
+      let finalTotal = 0;
+
+      function syncPillUI(groupId, attr, val) {
+        $(groupId).querySelectorAll('.pill').forEach(btn => {
+          btn.classList.toggle('active', btn.getAttribute(attr) === val);
+        });
+      }
+
+      function refreshCfgStatus() {
+        const cfg = U.getConfig();
+        $('proxyUrlInput').value = cfg.proxyUrl || '';
+        $('uploadKeyInput').value = cfg.uploadKey || '';
+        if (cfg.proxyUrl) {
+          $('cfgHint').textContent = '当前通道：⚡ Cloudflare 边缘代理（' + cfg.proxyUrl + '）';
+          $('noCredBanner').style.display = 'none';
+        } else if (cfg.token) {
+          $('cfgHint').textContent = '当前通道：直连 GitHub API（已检测到凭证）';
+          $('noCredBanner').style.display = 'none';
+        } else {
+          $('cfgHint').textContent = '当前通道：未配置上传凭证';
+          $('noCredBanner').style.display = 'flex';
+        }
+      }
+
+      syncPillUI('presetGroup', 'data-preset', preset);
+      syncPillUI('uploaderGroup', 'data-uploader', uploader);
+      refreshCfgStatus();
+
+      $('presetGroup').addEventListener('click', (e) => {
+        const btn = e.target.closest('.pill');
+        if (!btn) return;
+        preset = btn.getAttribute('data-preset');
+        localStorage.setItem('yb_upload_preset', preset);
+        syncPillUI('presetGroup', 'data-preset', preset);
+      });
+
+      $('uploaderGroup').addEventListener('click', (e) => {
+        const btn = e.target.closest('.pill');
+        if (!btn) return;
+        uploader = btn.getAttribute('data-uploader');
+        localStorage.setItem('yb_upload_author', uploader);
+        syncPillUI('uploaderGroup', 'data-uploader', uploader);
+      });
+
+      $('saveCfgBtn').addEventListener('click', () => {
+        const opts = {
+          proxyUrl: $('proxyUrlInput').value,
+          uploadKey: $('uploadKeyInput').value
+        };
+        if ($('tokenInput').value.trim()) opts.token = $('tokenInput').value.trim();
+        U.saveConfig(opts);
+        $('tokenInput').value = '';
+        refreshCfgStatus();
+        if (window.LoveNative) window.LoveNative.toast('已保存加速设置');
+      });
+
+      $('clearCfgBtn').addEventListener('click', () => {
+        U.saveConfig({ proxyUrl: '', uploadKey: '', token: '' });
+        refreshCfgStatus();
+        if (window.LoveNative) window.LoveNative.toast('已清除手动凭证');
+      });
+
+      function renderItems() {
+        const list = $('itemList');
+        list.innerHTML = '';
+        itemMap.forEach((it) => {
+          const div = document.createElement('div');
+          div.className = 'item';
+          const cls = it.status === 'uploaded' ? 'ok' : (it.status === 'failed' ? 'err' : (it.status === 'uploading' || it.status === 'compressing' ? 'run' : ''));
+          const text = it.status === 'uploaded' ? '已传' :
+                       it.status === 'failed' ? '失败' :
+                       it.status === 'uploading' ? '上传中' :
+                       it.status === 'compressing' ? '压缩中' : '等待';
+          div.innerHTML = '<span class="name">' + (it.fileName || '').replace(/[<>]/g, '') + '</span><span class="badge ' + cls + '">' + text + '</span>';
+          list.appendChild(div);
+        });
+      }
+
+      function handleProgress(ev) {
+        if (ev.jobId) {
+          itemMap.set(ev.jobId, { fileName: ev.fileName, status: ev.status || ev.phase });
+        }
+        if (ev.phase === 'compressed') {
+          origTotal += ev.origBytes || 0;
+          finalTotal += ev.finalBytes || 0;
+          $('statOrig').textContent = U.formatBytes(origTotal);
+          $('statFinal').textContent = U.formatBytes(finalTotal);
+          const pct = origTotal > 0 ? Math.max(0, Math.round((1 - finalTotal / origTotal) * 100)) : 0;
+          $('statusLine').textContent = '已压缩 ' + (ev.index + 1) + '/' + ev.total + '（省流 ' + pct + '%）';
+          $('progressBar').style.width = Math.round(((ev.index + 1) / ev.total) * 35) + '%';
+        } else if (ev.phase === 'uploading') {
+          $('statusLine').textContent = '4 路并发上传中...';
+        } else if (ev.phase === 'uploaded') {
+          $('statCount').textContent = ev.completed + '/' + ev.total;
+          $('progressBar').style.width = (35 + Math.round((ev.completed / ev.total) * 55)) + '%';
+        } else if (ev.phase === 'committing') {
+          $('statusLine').textContent = '正在执行原子批量提交（仅 1 次 Commit）...';
+          $('progressBar').style.width = '94%';
+        } else if (ev.phase === 'done') {
+          $('progressBar').style.width = '100%';
+          $('statusLine').textContent = '上传完成！';
+        }
+        renderItems();
+      }
+
+      $('fileInput').addEventListener('change', (e) => {
+        selectedFiles = Array.from(e.target.files || []);
+        if (selectedFiles.length > 0) {
+          const sumBytes = selectedFiles.reduce((a, f) => a + (f.size || 0), 0);
+          $('dropTitle').textContent = '已选 ' + selectedFiles.length + ' 个文件（' + U.formatBytes(sumBytes) + '）';
+          $('uploadBtn').disabled = false;
+          $('uploadBtn').textContent = '⚡ 开始极速上传 (' + selectedFiles.length + ' 个)';
+          $('doneCard').classList.add('hidden');
+        } else {
+          $('dropTitle').textContent = '点此选择相册照片 / 实况视频';
+          $('uploadBtn').disabled = true;
+          $('uploadBtn').textContent = '请先选择照片或视频';
+        }
+      });
+
+      async function checkQueue() {
+        const pending = await U.listPendingJobs();
+        if (pending && pending.length > 0) {
+          $('queueBanner').style.display = 'flex';
+          $('queueText').textContent = '检测到 ' + pending.length + ' 张未完成/中断的缓存照片';
+        } else {
+          $('queueBanner').style.display = 'none';
+        }
+      }
+      checkQueue();
+
+      $('retryQueueBtn').addEventListener('click', async () => {
+        $('retryQueueBtn').disabled = true;
+        $('progressCard').classList.remove('hidden');
+        itemMap.clear();
+        try {
+          const res = await U.retryPendingQueue({ concurrency: 4, onProgress: handleProgress });
+          if (res.uploaded.length > 0) {
+            $('doneCard').classList.remove('hidden');
+            $('doneMsg').textContent = '续传成功 ' + res.uploaded.length + ' 张照片，Commit: ' + (res.commitSha || '').slice(0, 7);
+          }
+          if (res.failed.length > 0) $('retryFailedBtn').classList.remove('hidden');
+          await checkQueue();
+        } catch (err) {
+          $('statusLine').textContent = '续传失败：' + (err.message || err);
+        } finally {
+          $('retryQueueBtn').disabled = false;
+        }
+      });
+
+      $('clearQueueBtn').addEventListener('click', async () => {
+        await U.clearPendingJobs();
+        await checkQueue();
+      });
+
+      $('retryFailedBtn').addEventListener('click', () => $('retryQueueBtn').click());
+
+      $('uploadBtn').addEventListener('click', async () => {
+        if (!selectedFiles.length) return;
+        $('uploadBtn').disabled = true;
+        $('uploadBtn').textContent = '正在极速上传，请勿切走...';
+        $('progressCard').classList.remove('hidden');
+        $('doneCard').classList.add('hidden');
+        $('retryFailedBtn').classList.add('hidden');
+        itemMap.clear();
+        origTotal = 0;
+        finalTotal = 0;
+        $('statCount').textContent = '0/' + selectedFiles.length;
+        $('statOrig').textContent = '0 MB';
+        $('statFinal').textContent = '0 MB';
+        $('progressBar').style.width = '2%';
+
+        try {
+          const res = await U.uploadPoolBatch(selectedFiles, {
+            preset,
+            uploader,
+            titlePrefix: $('titlePrefix').value,
+            dateOverride: $('dateOverride').value,
+            concurrency: 4,
+            onProgress: handleProgress,
+            queueToIdb: true
+          });
+          if (res.uploaded.length > 0) {
+            $('doneCard').classList.remove('hidden');
+            const savePct = origTotal > 0 ? Math.max(0, Math.round((1 - finalTotal / origTotal) * 100)) : 0;
+            $('doneMsg').textContent = '成功上传 ' + res.uploaded.length + ' 个回忆（省流 ' + savePct + '%，单次原子提交 ' + (res.commitSha || '').slice(0, 7) + '）';
+            if (window.LoveNative) window.LoveNative.vibrate(25);
+          }
+          if (res.failed.length > 0) {
+            $('retryFailedBtn').classList.remove('hidden');
+            $('statusLine').textContent = '完成 ' + res.uploaded.length + ' 个，失败 ' + res.failed.length + ' 个，可一键重试';
+          } else {
+            selectedFiles = [];
+            $('fileInput').value = '';
+            $('dropTitle').textContent = '点此选择相册照片 / 实况视频';
+          }
+          await checkQueue();
+        } catch (err) {
+          $('statusLine').textContent = '❌ 上传失败：' + (err.message || err);
+          $('retryFailedBtn').classList.remove('hidden');
+        } finally {
+          $('uploadBtn').disabled = !selectedFiles.length;
+          $('uploadBtn').textContent = selectedFiles.length ? '⚡ 重新开始上传' : '请先选择照片或视频';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
