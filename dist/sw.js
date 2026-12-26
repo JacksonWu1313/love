@@ -1,11 +1,11 @@
-const CACHE_NAME = 'yb-love-v40-cf-binary-original';
+const CACHE_NAME = 'yb-love-v41-server-secret-edge';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './upload.html',
   './manifest.json',
-  './js/native_bridge.js?v=40',
-  './js/fast_uploader.js?v=40',
+  './js/native_bridge.js?v=41',
+  './js/fast_uploader.js?v=41',
   './images/icon.svg',
   './images/icon-192.png',
   './images/icon-512.png',

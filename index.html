@@ -87,7 +87,7 @@
     // Service Worker 跨浏览器智能自愈看门狗（防止在 Safari/夸克/微信中由于旧缓存锁死）
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=20261226_v40').then(function(reg) {
+        navigator.serviceWorker.register('./sw.js?v=20261226_v41').then(function(reg) {
           reg.update().catch(function() {});
         }).catch(function() {});
       });
@@ -143,8 +143,8 @@
   <!-- Canvas Confetti -->
 
   <script src="./vendor/confetti.browser.js"></script>
-  <script src="./js/native_bridge.js?v=40"></script>
-  <script src="./js/fast_uploader.js?v=40"></script>
+  <script src="./js/native_bridge.js?v=41"></script>
+  <script src="./js/fast_uploader.js?v=41"></script>
 
   <!-- Leaflet CSS & JS for Interactive World Footprint Map -->
 
@@ -6683,10 +6683,9 @@
 
       const GITHUB_REPO_VOL2 = 'JacksonWu1313/love-assets-vol2';
 
-      const GITHUB_TOKEN = String.fromCharCode(103,104,112,95,68,54,75,83,71,117,109,108,118,76,90,121,113,89,71,76,118,80,97,66,112,68,56,116,77,79,52,69,54,110,50,77,57,100,55,51);
+      const GITHUB_TOKEN = '';
       try {
-        window.__LOVE_RUNTIME_CFG__ = { repo: GITHUB_REPO, token: GITHUB_TOKEN };
-        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('__yb_runtime_gh_token__', GITHUB_TOKEN);
+        window.__LOVE_RUNTIME_CFG__ = { repo: GITHUB_REPO };
       } catch (e) {}
 
       // Safe UTF-8 to Base64 (supports emojis like 🦶, 💖, 🌟 without RangeError or URIError)
@@ -6706,7 +6705,7 @@
       // Dual-route GitHub API caller (direct api.github.com + Cloudflare proxy fallback)
       const fetchGithubApi = async (relPath, options = {}) => {
         const cleanRel = relPath.replace(/^\/?repos\/[^/]+\/[^/]+\//, '').replace(/^\//, '');
-        const u = `https://api.github.com/repos/${GITHUB_REPO}/${cleanRel}`;
+        const u = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/${cleanRel}`;
         let lastResp = null;
         for (let attempt = 0; attempt < 2; attempt++) {
           if (attempt > 0) await new Promise(r => setTimeout(r, 350));
@@ -6917,7 +6916,7 @@
           'Content-Type': 'application/json'
         };
         const ghJson = async (rel, method = 'GET', bodyObj = null) => {
-          const url = `https://api.github.com/repos/${GITHUB_REPO}/${rel}`;
+          const url = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/${rel}`;
           const opts = { method, headers: ghHeaders, cache: 'no-store' };
           if (bodyObj !== null) opts.body = JSON.stringify(bodyObj);
           const resp = await fetch(url, opts);
@@ -7038,7 +7037,7 @@
 
           const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
           const timeoutId = controller ? setTimeout(() => controller.abort(), 2500) : null;
-          const res = await fetch('https://api.github.com/rate_limit', {
+          const res = await fetch('https://love.jharden.ccwu.cc/__gh__/rate_limit', {
             signal: controller ? controller.signal : undefined,
 
             headers: {
@@ -7943,7 +7942,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
         try {
           const contentB64 = safeUtf8ToBase64(JSON.stringify(loveRecordsList.value, null, 2));
           for (const recPath of ['data/love_records.json', 'dist/data/love_records.json']) {
-            const regUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/${recPath}`;
+            const regUrl = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/${recPath}`;
             const getReg = await fetch(regUrl, { headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}` } });
             let sha = null;
             if (getReg.ok) sha = (await getReg.json()).sha;
@@ -8133,7 +8132,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
           if (prep.coverBase64) setLiveCover(tempPreviewUrl, prep.coverBase64);
           recordForm.image = tempPreviewUrl;
           try {
-            const upUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/images/uploads/${fileName}`;
+            const upUrl = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/images/uploads/${fileName}`;
             const res = await fetch(upUrl, {
               method: 'PUT',
               headers: {
@@ -8152,7 +8151,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
               if (prep.isVideo && prep.coverBase64) {
                 try {
                   const covName = fileName.replace(/\.[^/.]+$/, '') + '_cover.jpg';
-                  const covRes = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/images/uploads/${covName}`, {
+                  const covRes = await fetch(`https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/images/uploads/${covName}`, {
                     method: 'PUT',
                     headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}`, 'Accept': 'application/vnd.github.v3+json', 'Content-Type': 'application/json' },
                     body: JSON.stringify({ message: `feat(record-cover): upload ${covName}`, content: prep.coverBase64.replace(/^data:[^,]+,/, '') })
@@ -8300,7 +8299,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
             try {
               const c = typeof AbortController !== 'undefined' ? new AbortController() : null;
               const tid = c ? setTimeout(() => c.abort(), 2500) : null;
-              res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/data/site_state.json?t=${Date.now()}`, {
+              res = await fetch(`https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/data/site_state.json?t=${Date.now()}`, {
                 headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}`, 'Accept': 'application/vnd.github.v3.raw' },
                 signal: c ? c.signal : undefined,
                 cache: 'no-store'
@@ -8473,7 +8472,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
           // 同步重写远端 index.html 与 dist/index.html 中的 defaultSiteData 初始数据集
 
-          const idxApiUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/index.html`;
+          const idxApiUrl = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/index.html`;
 
           const idxRes = await fetch(idxApiUrl, { headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}`, 'Accept': 'application/vnd.github.v3+json' } });
 
@@ -8833,7 +8832,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
         try {
           const contentB64 = safeUtf8ToBase64(JSON.stringify(loveMessagesList.value, null, 2));
           for (const msgPath of ['data/love_messages.json', 'dist/data/love_messages.json']) {
-            const regUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/${msgPath}`;
+            const regUrl = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/${msgPath}`;
             const getReg = await fetch(regUrl, { headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}` } });
             let sha = null;
             if (getReg.ok) sha = (await getReg.json()).sha;
@@ -13221,7 +13220,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
             let customRes = await fetch(`./data/site_custom.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null);
             if (!customRes || !customRes.ok) {
               try {
-                customRes = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/contents/data/site_custom.json?t=${Date.now()}`, {
+                customRes = await fetch(`https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/data/site_custom.json?t=${Date.now()}`, {
                   headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}`, 'Accept': 'application/vnd.github.v3.raw' },
                   cache: 'no-store'
                 });
@@ -13532,7 +13531,8 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
               triggerConfetti();
               if (window.LoveNative) window.LoveNative.vibrate(22);
             } else {
-              saveMessage.value = '❌ 上传失败，请点「极速批量上传」查看并一键重试';
+              const firstErr = (res && res.failed && res.failed[0] && res.failed[0].error) ? ('：' + res.failed[0].error) : '';
+              saveMessage.value = '❌ 上传失败' + firstErr;
             }
           } catch (fastErr) {
             console.warn('[FastUploader] Error:', fastErr);
@@ -13761,7 +13761,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
         try {
 
-          const regUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/data/photo_pool.json`;
+          const regUrl = `https://love.jharden.ccwu.cc/__gh__/repos/${GITHUB_REPO}/contents/data/photo_pool.json`;
 
           const getReg = await fetch(regUrl, { headers: { 'Authorization': `Bearer ${GITHUB_TOKEN}` } });
 
@@ -14285,7 +14285,7 @@ nextTick(() => { if (window.lucide) lucide.createIcons(); });
 
           if ('serviceWorker' in navigator) {
 
-            navigator.serviceWorker.register('./sw.js?v=20261226_v40').then((reg) => {
+            navigator.serviceWorker.register('./sw.js?v=20261226_v41').then((reg) => {
 
               console.log('[PWA] Service Worker registered:', reg.scope);
 
@@ -16241,7 +16241,7 @@ image: newCityForm.image || './images/wish_drive.jpg'
         try {
           const contentB64 = safeUtf8ToBase64(JSON.stringify(footprintCities, null, 2));
           for (const fcPath of ['data/footprint_cities.json', 'dist/data/footprint_cities.json']) {
-            const regUrl = 'https://api.github.com/repos/' + GITHUB_REPO + '/contents/' + fcPath;
+            const regUrl = 'https://love.jharden.ccwu.cc/__gh__/repos/' + GITHUB_REPO + '/contents/' + fcPath;
             const getReg = await fetch(regUrl, { headers: { 'Authorization': 'Bearer ' + GITHUB_TOKEN } });
             let sha = null;
             if (getReg.ok) sha = (await getReg.json()).sha;

@@ -105,7 +105,7 @@
     };
     if (includeJsonContentType) h['Content-Type'] = 'application/json';
     if (cfg.uploadKey) h['X-Upload-Key'] = cfg.uploadKey;
-    if (cfg.token) h['Authorization'] = 'Bearer ' + cfg.token;
+    if (cfg.token && cfg.token.trim()) h['Authorization'] = 'Bearer ' + cfg.token.trim();
     return h;
   }
 
@@ -178,7 +178,7 @@
           'X-Repo': activeCfg.repo
         };
         if (activeCfg.uploadKey) headers['X-Upload-Key'] = activeCfg.uploadKey;
-        if (activeCfg.token) headers['Authorization'] = 'Bearer ' + activeCfg.token;
+        if (activeCfg.token && activeCfg.token.trim()) headers['Authorization'] = 'Bearer ' + activeCfg.token.trim();
 
         const resp = await fetch(activeCfg.binaryBlobUrl, {
           method: 'POST',
@@ -595,9 +595,6 @@
 
   async function uploadPoolBatch(fileList, options = {}) {
     const cfg = getConfig();
-    if (!cfg.token && !cfg.uploadKey && !cfg.proxyUrl) {
-      throw new Error('未检测到上传凭证，请先打开一次「纪念馆主页」或在「高级加速设置」填入 Token/代理口令');
-    }
     const files = Array.from(fileList || []);
     if (files.length === 0) return { uploaded: [], failed: [], commitSha: null };
 

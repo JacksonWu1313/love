@@ -271,8 +271,8 @@
     </div>
   </div>
 
-  <script src="./js/native_bridge.js?v=40"></script>
-  <script src="./js/fast_uploader.js?v=40"></script>
+  <script src="./js/native_bridge.js?v=41"></script>
+  <script src="./js/fast_uploader.js?v=41"></script>
   <script>
     (function () {
       const U = window.LoveFastUploader;
@@ -294,14 +294,9 @@
         const cfg = U.getConfig();
         $('proxyUrlInput').value = cfg.proxyUrl || '';
         $('uploadKeyInput').value = cfg.uploadKey || '';
-        $('edgeBadge').textContent = '⚡ Cloudflare 边缘二进制直传通道已就绪（' + cfg.edgeOrigin.replace(/^https?:\/\//, '') + '）';
-        if (cfg.token || cfg.uploadKey) {
-          $('cfgHint').textContent = '当前通道：Cloudflare 二进制直传 + 原子 Commit（凭证已就绪）';
-          $('noCredBanner').style.display = 'none';
-        } else {
-          $('cfgHint').textContent = '当前通道：未检测到凭证（请先打开一次纪念馆主页，或在此填入 Token）';
-          $('noCredBanner').style.display = 'flex';
-        }
+        $('edgeBadge').textContent = '⚡ Cloudflare 边缘二进制直传通道已开启（' + cfg.edgeOrigin.replace(/^https?:\/\//, '') + ' · 服务端安全鉴权）';
+        $('cfgHint').textContent = '当前通道：⚡ Cloudflare 边缘服务端安全通道（免填 Token，已就绪）';
+        $('noCredBanner').style.display = 'none';
       }
 
       syncPillUI('presetGroup', 'data-preset', preset);
