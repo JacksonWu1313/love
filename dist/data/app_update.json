@@ -1,0 +1,10 @@
+{
+    "versionCode":  2,
+    "versionName":  "2.0",
+    "apkUrl":  "https://love.jharden.ccwu.cc/releases/YB-YueYue-Love-latest.apk",
+    "fallbackApkUrl":  "https://jacksonwu1313.github.io/love/releases/YB-YueYue-Love-latest.apk",
+    "sha256":  "600c762d3000446a8bcf46c5f47f4ff5c11ccca55a047aaa3567bd6aae07c956",
+    "sizeBytes":  115545,
+    "force":  false,
+    "releaseNotes":  "1. 修复开屏抢占音乐焦点、大视频保存闪退、5xx 无法切换线路、LRU 并发删缓存、软键盘遮挡输入框、选图器兼容性等 6 个问题；\n2. 新增 Android 13+ 原生相册/拍照与长按图片原生菜单；\n3. 新增桌面图标长按快捷方式（极速上传/切换线路/清理缓存/检查更新）；\n4. 新增系统分享接收器（多图/视频直导入极速上传页等待确认）；\n5. 新增应用内检查更新与一键安装。"
+}
