@@ -398,6 +398,40 @@
     });
   }
 
+  // Auto-detect Huawei / HarmonyOS / Android Motion Photo (JPEG with embedded MP4 video track)
+  async function tryExtractEmbeddedMotionVideo(file) {
+    try {
+      if (!file || file.size <= 150000) return null;
+      const rawName = (file.name || '').toLowerCase();
+      const mime = (file.type || '').toLowerCase();
+      if (mime.startsWith('video/')) return null;
+      const isJpeg = mime === 'image/jpeg' || rawName.endsWith('.jpg') || rawName.endsWith('.jpeg');
+      if (!isJpeg) return null;
+
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      const validBrands = ['mp41', 'mp42', 'isom', 'qt  ', 'M4V ', 'avc1', 'msnv'];
+      let pos = 4;
+      const limit = bytes.length - 12;
+      while (pos < limit) {
+        const idx = bytes.indexOf(0x66, pos); // 'f'
+        if (idx === -1 || idx >= limit) break;
+        if (bytes[idx + 1] === 0x74 && bytes[idx + 2] === 0x79 && bytes[idx + 3] === 0x70) { // 'typ'
+          const brand = String.fromCharCode(bytes[idx + 4], bytes[idx + 5], bytes[idx + 6], bytes[idx + 7]);
+          const boxStart = idx - 4;
+          if (validBrands.indexOf(brand) !== -1 && boxStart > 1024 && (bytes.length - boxStart) >= 32768) {
+            return {
+              videoBlob: new Blob([bytes.slice(boxStart)], { type: 'video/mp4' }),
+              stillBlob: new Blob([bytes.slice(0, boxStart)], { type: 'image/jpeg' })
+            };
+          }
+        }
+        pos = idx + 1;
+      }
+    } catch (e) {}
+    return null;
+  }
+
   async function processMediaFile(file, presetName = 'original') {
     const preset = PRESETS[presetName] || PRESETS.original;
     const rawName = (file && file.name) || 'photo.jpg';
@@ -426,6 +460,40 @@
         title,
         date
       };
+    }
+
+    // 1.5. Huawei / HarmonyOS / Android Motion Photo (JPEG with embedded MP4 track)
+    if (!isGif && !isHeic) {
+      const motion = await tryExtractEmbeddedMotionVideo(file);
+      if (motion && motion.videoBlob) {
+        let coverBlob = null;
+        let thumbBlob = null;
+        let durationStr = '';
+        try {
+          const img = await loadImageElement(motion.stillBlob);
+          coverBlob = await canvasToJpegBlob(img, 1280, 0.90);
+          thumbBlob = await canvasToJpegBlob(img, preset.thumbDim, preset.thumbQuality);
+        } catch (e) {}
+        if (!coverBlob || !thumbBlob) {
+          const meta = await extractVideoMetaBlobs(motion.videoBlob);
+          if (!coverBlob) coverBlob = meta.coverBlob;
+          if (!thumbBlob) thumbBlob = meta.thumbBlob;
+          durationStr = meta.durationStr || '';
+        }
+        return {
+          isVideo: true,
+          isGif: false,
+          ext: 'mp4',
+          mainBlob: motion.videoBlob,
+          coverBlob,
+          thumbBlob: thumbBlob || coverBlob,
+          durationStr,
+          origBytes: file.size || 0,
+          finalBytes: motion.videoBlob.size || 0,
+          title,
+          date
+        };
+      }
     }
 
     // 2. GIF / WebP: keep 100% original frames & quality untouched

@@ -1,11 +1,11 @@
-const CACHE_NAME = 'yb-love-v42-multi-live-nocache-js';
+const CACHE_NAME = 'yb-love-v43-huawei-motion-photo';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './upload.html',
   './manifest.json',
-  './js/native_bridge.js?v=42',
-  './js/fast_uploader.js?v=42',
+  './js/native_bridge.js?v=43',
+  './js/fast_uploader.js?v=43',
   './images/icon.svg',
   './images/icon-192.png',
   './images/icon-512.png',
